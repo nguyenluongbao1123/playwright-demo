@@ -1,0 +1,25 @@
+$kind: http-request
+name: 'Reject Unauthenticated Tenant Record Access (401)'
+method: GET
+url: '{{api_base_url}}/tenants/:facilityId/records/:recordId'
+order: 1000
+auth:
+  type: noauth
+pathVariables:
+  - key: facilityId
+    value: '{{tenant_a_id}}'
+  - key: recordId
+    value: '{{record_a_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Missing Bearer token is rejected with HTTP 401 Unauthorized', () => {
+        pm.response.to.have.status(401);
+      });
+
+      pm.test('Returns AUTH_TOKEN_REQUIRED without leaking patient PII', () => {
+        const body = pm.response.json();
+        pm.expect(body.errorCode).to.eql('AUTH_TOKEN_REQUIRED');
+        pm.expect(pm.response.text()).to.not.include('Nguyen Van An');
+      });

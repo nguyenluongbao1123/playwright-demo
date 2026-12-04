@@ -7,9 +7,10 @@
 
 Enterprise-grade **Healthcare Quality Engineering** framework combining **Playwright TypeScript (Strict Page Object Model)** with **Agentic AI Guardrails** (`.claude/skills/`, deterministic seed state, YAML DOM drift baselines, and Human-in-the-Loop governance).
 
-Designed around both core hospital interoperability pillars:
+Designed around three core enterprise quality pillars:
 1. **Clinical & Payer Revenue Cycle (`HL7` + `EDI`)**: Patient MPI & `EDI-271` Eligibility → Outpatient Scheduling (`HL7 ADT^A04` & `SIU^S12`) → Prior Authorization (`EDI 278` PA Gate) & Clinical Supply Ordering (`HL7 ORM^O01`) → ASC X12 `837P` (`NM109` Truncation Guard + Charge Balancing) / `835` Claim Adjudication.
 2. **Medical Supply Chain Procure-to-Pay (`EDI 850 / 855 / 856 / 810`)**: Low-Stock Reorder → `850` Purchase Order → `855` PO Acknowledgment (`BAK*AC` / `AT` Backorder) → `856` Advance Ship Notice (`HL S>O>P>I`, GS1 `SSCC-18`, FDA Lot Expiry `DTM*036`) → `810` Invoice **3-Way Match** (`PO1` Price & `SN1` Received Qty Reconciliation).
+3. **OWASP API Security & DevSecOps (`IDOR / RBAC / Trivy`)**: Multi-Tenant Isolation (**Horizontal Privilege Escalation** `Facility A vs Facility B` + nested object-level BOLA check), Role-Based Access Control (**Vertical Privilege Escalation** `NURSE vs ADMIN` on financial & `DELETE` endpoints), plus SHA-pinned **Trivy SCA & Secret Scan** in GitHub Actions.
 
 ---
 
@@ -63,7 +64,7 @@ healthcare-playwright-agentic-qa/
 │   ├── PatientPortalPage.ts             # MPI lookup, EDI-271 check & HL7 ADT^A04 encounter booking
 │   └── OrderInventoryPage.ts            # Supply order creation (ORM^O01) & stock reconciliation
 ├── postman/
-│   ├── collections/                     # Git-native Postman v3 YAML API contract suite (18 requests / 36 assertions)
+│   ├── collections/                     # Git-native Postman v3 YAML API contract suite (24 requests / 48 assertions)
 │   └── environments/                    # Local Sandbox environment configuration (zero hardcoded secrets)
 ├── utils/
 │   ├── hl7-edi-builder.ts               # Deterministic HL7 v2.5.1 & ASC X12 837P payload builders
@@ -74,7 +75,8 @@ healthcare-playwright-agentic-qa/
 │   │   └── order-inventory-sync.spec.ts # Order fulfillment -> Stock deduction -> EDI 850 low-stock alert
 │   └── api/
 │       ├── hl7-edi-validation.spec.ts                # HL7 ADT/ORM/SIU, HIPAA PID-19 & EDI 837P/835 claims
-│       └── edi-supply-chain-850-855-856-810.spec.ts  # Supply Chain P2P: 850 PO -> 855 -> 856 ASN -> 810 3-Way Match
+│       ├── edi-supply-chain-850-855-856-810.spec.ts  # Supply Chain P2P: 850 PO -> 855 -> 856 ASN -> 810 3-Way Match
+│       └── security-idor-rbac.spec.ts                # OWASP API1/API5: Multi-Tenant IDOR & Vertical RBAC controls
 ├── Jenkinsfile                          # Enterprise Jenkins Declarative Pipeline (JUnit + HTML Report)
 ├── playwright.config.ts                 # Multi-project setup, retries, trace-on-retry & auto webServer
 ├── tsconfig.json                        # Strict TypeScript configuration with @pages/@fixtures/@utils aliases
@@ -93,6 +95,7 @@ healthcare-playwright-agentic-qa/
 | `healthcare-api` | `hl7-edi-validation.spec.ts` | `HL7 v2.5.1` (`ADT^A01`, `ORM^O01`, `SIU^S12`) | `MSA\|AA` acceptance (`ORC`/`OBR`/`SCH`), missing `PID` (`MSA\|AR`), HIPAA unmasked `PID-19` SSN block (`MSA\|AE`) | `@hl7`, `@smoke` |
 | `healthcare-api` | `hl7-edi-validation.spec.ts` | `ASC X12 EDI 837P` → `999` & `835` | `NM109` subscriber truncation guard (`EDI_SEGMENT_TRUNCATION`), `CLM02 = ∑SV1` balancing, `835 CLP` 80/20 math | `@edi`, `@smoke` |
 | `healthcare-api` | `edi-supply-chain-850-855-856-810.spec.ts` | `ASC X12 EDI 850 / 855 / 856 / 810` | `850→855` (`BAK*AC` & `ACK*IB` backorder), `856` (`HL S>O>P>I`, GS1 `SSCC-18`, FDA lot expiry `DTM*036`), `810` **3-Way Match** (price & partial-ship qty variance) | `@edi`, `@smoke` |
+| `healthcare-api` | `security-idor-rbac.spec.ts` | **OWASP API1/API5 Security (IDOR & RBAC)** | Unauthenticated `401`, Horizontal Multi-Tenant IDOR (`FAC-A` vs `FAC-B` + nested object BOLA `403`), Vertical RBAC (`NURSE` vs `ADMIN` revenue & `DELETE` `403`) + positive controls | `@security`, `@idor`, `@smoke` |
 
 ---
 
@@ -126,11 +129,12 @@ npm run test:api                 # Headless HL7 v2.5.1 & X12 EDI contract suites
 npm run test:hl7                 # HL7 v2 segment & HIPAA PHI guardrail tests (@hl7)
 npm run test:edi                 # All X12 EDI suites: 278 PA + 837P/835 + 850/855/856/810 (@edi)
 npm run test:edi:supply-chain    # Supply Chain Procure-to-Pay 850 -> 855 -> 856 -> 810 3-Way Match
+npm run test:security            # OWASP API1/API5 Broken Access Control, IDOR & RBAC tests (@security)
 npm run test:e2e                 # Chromium E2E Page Object workflows
 npm run test:headed              # Watch E2E clinical flows in visible browser
 npm run report                   # Open interactive Playwright HTML report
 npm run postman:lint             # Validate Git-native Postman v3 collection & environment schema
-npm run postman:test             # Run all 18 Postman API requests (requires mock:server running)
+npm run postman:test             # Run all 24 Postman API requests (requires mock:server running)
 ```
 
 ### Pointing Against External Hospital Staging / UAT

@@ -1,0 +1,28 @@
+$kind: http-request
+name: 'Block Vertical Escalation Nurse to Revenue Report (403)'
+method: GET
+url: '{{api_base_url}}/tenants/:facilityId/reports/revenue'
+order: 4000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: 'demo-facA-nurse-token'
+pathVariables:
+  - key: facilityId
+    value: '{{tenant_a_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Nurse calling Admin-only revenue report is blocked with HTTP 403', () => {
+        pm.response.to.have.status(403);
+      });
+
+      pm.test('Returns RBAC_INSUFFICIENT_ROLE and exposes zero financial totals', () => {
+        const body = pm.response.json();
+        pm.expect(body.errorCode).to.eql('RBAC_INSUFFICIENT_ROLE');
+        pm.expect(body.requiredRole).to.eql('ADMIN');
+        pm.expect(body.actualRole).to.eql('NURSE');
+        pm.expect(body).to.not.have.property('grossRevenueUsd');
+      });

@@ -1,0 +1,28 @@
+$kind: http-request
+name: 'Block Vertical Escalation Nurse Delete Record (403)'
+method: DELETE
+url: '{{api_base_url}}/tenants/:facilityId/records/:recordId'
+order: 5000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: 'demo-facA-nurse-token'
+pathVariables:
+  - key: facilityId
+    value: '{{tenant_a_id}}'
+  - key: recordId
+    value: '{{record_a_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Nurse attempting destructive DELETE is blocked with HTTP 403', () => {
+        pm.response.to.have.status(403);
+      });
+
+      pm.test('Returns RBAC_INSUFFICIENT_ROLE protecting clinical record integrity', () => {
+        const body = pm.response.json();
+        pm.expect(body.errorCode).to.eql('RBAC_INSUFFICIENT_ROLE');
+        pm.expect(body.requiredRole).to.eql('ADMIN');
+      });

@@ -65,6 +65,52 @@ interface AsnShipmentRecord {
   shippedBySku: Map<string, { shippedQty: number; lotNumber: string; expirationDate: string }>;
 }
 
+interface TenantSession {
+  userId: string;
+  facilityId: 'FAC-A-DN' | 'FAC-B-HCM';
+  role: 'NURSE' | 'ADMIN';
+}
+
+interface TenantPatientRecord {
+  recordId: string;
+  facilityId: 'FAC-A-DN' | 'FAC-B-HCM';
+  mrn: string;
+  fullName: string;
+  phone: string;
+  billingTotalUsd: number;
+}
+
+interface TenantRevenueReport {
+  facilityId: 'FAC-A-DN' | 'FAC-B-HCM';
+  facilityName: string;
+  period: string;
+  grossRevenueUsd: number;
+  claimsPaidCount: number;
+}
+
+const TENANT_SESSIONS: Record<string, TenantSession> = {
+  'demo-facA-nurse-token': { userId: 'NURSE-A01', facilityId: 'FAC-A-DN', role: 'NURSE' },
+  'demo-facA-admin-token': { userId: 'ADMIN-A01', facilityId: 'FAC-A-DN', role: 'ADMIN' },
+  'demo-facB-admin-token': { userId: 'ADMIN-B01', facilityId: 'FAC-B-HCM', role: 'ADMIN' }
+};
+
+const TENANT_REVENUE_REPORTS: Record<'FAC-A-DN' | 'FAC-B-HCM', TenantRevenueReport> = {
+  'FAC-A-DN': {
+    facilityId: 'FAC-A-DN',
+    facilityName: 'Da Nang Surgical Clinic (Tenant A)',
+    period: '2026-11',
+    grossRevenueUsd: 184500,
+    claimsPaidCount: 412
+  },
+  'FAC-B-HCM': {
+    facilityId: 'FAC-B-HCM',
+    facilityName: 'Ho Chi Minh Specialty Clinic (Tenant B)',
+    period: '2026-11',
+    grossRevenueUsd: 269000,
+    claimsPaidCount: 589
+  }
+};
+
 const PORT = Number(process.env.MOCK_PORT || 4173);
 
 // In-memory deterministic hospital state (resettable via POST /v1/admin/seed)
@@ -72,6 +118,7 @@ let patients = new Map<string, PatientRecord>();
 let inventory = new Map<string, InventoryItem>();
 let appointments: AppointmentRecord[] = [];
 let orders: SupplyOrderRecord[] = [];
+let tenantRecords = new Map<string, TenantPatientRecord>();
 const purchaseOrders = new Map<string, PurchaseOrderRecord>();
 const asnShipments = new Map<string, AsnShipmentRecord>();
 let seqCounter = 1000;
@@ -130,12 +177,66 @@ function initializeInventoryAndOrders(): void {
   orders = [];
 }
 
-function initializeDefaultState(scope: 'all' | 'appointments' | 'inventory' = 'all'): void {
+function initializeTenantSecurityRecords(): void {
+  tenantRecords = new Map([
+    [
+      'REC-A-101',
+      {
+        recordId: 'REC-A-101',
+        facilityId: 'FAC-A-DN',
+        mrn: 'MRN-2026-8841',
+        fullName: 'Nguyen Van An',
+        phone: '0905-000-101',
+        billingTotalUsd: 1250
+      }
+    ],
+    [
+      'REC-A-999',
+      {
+        recordId: 'REC-A-999',
+        facilityId: 'FAC-A-DN',
+        mrn: 'MRN-2026-8899',
+        fullName: 'Tran Disposable Test',
+        phone: '0905-000-999',
+        billingTotalUsd: 320
+      }
+    ],
+    [
+      'REC-B-205',
+      {
+        recordId: 'REC-B-205',
+        facilityId: 'FAC-B-HCM',
+        mrn: 'MRN-2026-7720',
+        fullName: 'Pham Minh Tuan',
+        phone: '0908-000-205',
+        billingTotalUsd: 3400
+      }
+    ]
+  ]);
+}
+
+function resolveTenantSession(req: http.IncomingMessage): { session?: TenantSession; errorCode?: string } {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return { errorCode: 'AUTH_TOKEN_REQUIRED' };
+  }
+  const rawToken = authHeader.slice('Bearer '.length).trim();
+  const session = TENANT_SESSIONS[rawToken];
+  if (!session) {
+    return { errorCode: 'AUTH_TOKEN_INVALID' };
+  }
+  return { session };
+}
+
+function initializeDefaultState(scope: 'all' | 'appointments' | 'inventory' | 'security' = 'all'): void {
   if (scope === 'all' || scope === 'appointments') {
     initializePatientsAndAppointments();
   }
   if (scope === 'all' || scope === 'inventory') {
     initializeInventoryAndOrders();
+  }
+  if (scope === 'all' || scope === 'security') {
+    initializeTenantSecurityRecords();
   }
   if (scope === 'all') {
     seqCounter = 1000;
@@ -540,7 +641,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const rawScope = body.scope;
       const scope =
-        rawScope === 'appointments' || rawScope === 'inventory' ? rawScope : 'all';
+        rawScope === 'appointments' || rawScope === 'inventory' || rawScope === 'security'
+          ? rawScope
+          : 'all';
       initializeDefaultState(scope);
       const samplePt = body.samplePatient as Record<string, string> | undefined;
       if (samplePt?.mrn) {
@@ -1185,6 +1288,98 @@ const server = http.createServer(async (req, res) => {
         matchedShippedQty: totalInvoicedQty,
         approvedPayableAmount: Number((computedCents / 100).toFixed(2))
       });
+      return;
+    }
+
+    // 11. OWASP Top 10 #1 — Multi-Tenant Isolation (Horizontal IDOR / BOLA) & Vertical RBAC (BFLA)
+    const tenantRevenueMatch = pathname.match(/^\/v1\/tenants\/([^/]+)\/reports\/revenue$/);
+    if (method === 'GET' && tenantRevenueMatch) {
+      const requestedFacilityId = decodeURIComponent(tenantRevenueMatch[1]);
+      const auth = resolveTenantSession(req);
+      if (!auth.session) {
+        sendJson(res, 401, {
+          errorCode: auth.errorCode,
+          error: 'Authentication required with a valid tenant Bearer token.'
+        });
+        return;
+      }
+
+      if (auth.session.facilityId !== requestedFacilityId) {
+        sendJson(res, 403, {
+          errorCode: 'TENANT_ISOLATION_VIOLATION',
+          error: 'Cross-tenant access denied: caller token does not belong to target facility.'
+        });
+        return;
+      }
+
+      if (auth.session.role !== 'ADMIN') {
+        sendJson(res, 403, {
+          errorCode: 'RBAC_INSUFFICIENT_ROLE',
+          requiredRole: 'ADMIN',
+          actualRole: auth.session.role,
+          error: 'Vertical privilege escalation blocked: ADMIN role required for revenue reports.'
+        });
+        return;
+      }
+
+      const report = TENANT_REVENUE_REPORTS[auth.session.facilityId];
+      sendJson(res, 200, report);
+      return;
+    }
+
+    const tenantRecordMatch = pathname.match(/^\/v1\/tenants\/([^/]+)\/records\/([^/]+)$/);
+    if ((method === 'GET' || method === 'DELETE') && tenantRecordMatch) {
+      const requestedFacilityId = decodeURIComponent(tenantRecordMatch[1]);
+      const recordId = decodeURIComponent(tenantRecordMatch[2]);
+      const auth = resolveTenantSession(req);
+      if (!auth.session) {
+        sendJson(res, 401, {
+          errorCode: auth.errorCode,
+          error: 'Authentication required with a valid tenant Bearer token.'
+        });
+        return;
+      }
+
+      // Guard 1: Path-level tenant check
+      if (auth.session.facilityId !== requestedFacilityId) {
+        sendJson(res, 403, {
+          errorCode: 'TENANT_ISOLATION_VIOLATION',
+          error: 'Horizontal IDOR blocked: cross-tenant facility access is forbidden.'
+        });
+        return;
+      }
+
+      const record = tenantRecords.get(recordId);
+      if (!record) {
+        sendJson(res, 404, { errorCode: 'RECORD_NOT_FOUND', error: `Record ${recordId} not found.` });
+        return;
+      }
+
+      // Guard 2: Object-level ownership check (blocks nested IDOR where URL uses own facilityId + foreign recordId)
+      if (record.facilityId !== auth.session.facilityId) {
+        sendJson(res, 403, {
+          errorCode: 'TENANT_ISOLATION_VIOLATION',
+          error: 'Object-level IDOR blocked: target record belongs to another tenant.'
+        });
+        return;
+      }
+
+      if (method === 'DELETE') {
+        if (auth.session.role !== 'ADMIN') {
+          sendJson(res, 403, {
+            errorCode: 'RBAC_INSUFFICIENT_ROLE',
+            requiredRole: 'ADMIN',
+            actualRole: auth.session.role,
+            error: 'Vertical privilege escalation blocked: only ADMIN may delete patient records.'
+          });
+          return;
+        }
+        tenantRecords.delete(recordId);
+        sendJson(res, 200, { deleted: true, recordId, facilityId: auth.session.facilityId });
+        return;
+      }
+
+      sendJson(res, 200, record);
       return;
     }
 

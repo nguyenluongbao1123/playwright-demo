@@ -1,0 +1,27 @@
+$kind: http-request
+name: 'Allow Authorized Same-Tenant Admin Revenue Report (200)'
+method: GET
+url: '{{api_base_url}}/tenants/:facilityId/reports/revenue'
+order: 6000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: 'demo-facA-admin-token'
+pathVariables:
+  - key: facilityId
+    value: '{{tenant_a_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Authorized same-tenant Admin receives HTTP 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test('Returns exact Tenant A financial report metrics', () => {
+        const body = pm.response.json();
+        pm.expect(body.facilityId).to.eql(pm.variables.get('tenant_a_id'));
+        pm.expect(body.grossRevenueUsd).to.eql(184500);
+        pm.expect(body.claimsPaidCount).to.eql(412);
+      });

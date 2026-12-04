@@ -11,6 +11,7 @@
     "test:hl7": "playwright test --grep @hl7",
     "test:edi": "playwright test --grep @edi",
     "test:edi:supply-chain": "playwright test tests/api/edi-supply-chain-850-855-856-810.spec.ts",
+    "test:security": "playwright test --grep @security",
     "test:no-flaky": "playwright test --grep-invert @flaky",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",

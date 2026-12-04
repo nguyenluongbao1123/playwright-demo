@@ -1,0 +1,28 @@
+$kind: http-request
+name: 'Block Nested Object-Level IDOR Bypass (Own Tenant URL + Foreign ID)'
+method: GET
+url: '{{api_base_url}}/tenants/:facilityId/records/:recordId'
+order: 3000
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: 'demo-facA-admin-token'
+pathVariables:
+  - key: facilityId
+    value: '{{tenant_a_id}}'
+  - key: recordId
+    value: '{{record_b_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Supplying own tenant path with foreign recordId is blocked with HTTP 403', () => {
+        pm.response.to.have.status(403);
+      });
+
+      pm.test('Backend enforces object-level tenant ownership check', () => {
+        const body = pm.response.json();
+        pm.expect(body.errorCode).to.eql('TENANT_ISOLATION_VIOLATION');
+        pm.expect(pm.response.text()).to.not.include('Pham Minh Tuan');
+      });

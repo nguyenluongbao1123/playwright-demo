@@ -20,3 +20,11 @@ variables:
     value: 'EDI-837-VN01'
   - key: active_po_number
     value: 'PO-2026-PM402'
+  - key: tenant_a_id
+    value: 'FAC-A-DN'
+  - key: tenant_b_id
+    value: 'FAC-B-HCM'
+  - key: record_a_id
+    value: 'REC-A-101'
+  - key: record_b_id
+    value: 'REC-B-205'

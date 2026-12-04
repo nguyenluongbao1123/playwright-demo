@@ -35,3 +35,23 @@ values:
     enabled: true
     type: default
     description: Clearinghouse Payer ID for X12 EDI 837P/835 claims
+  - key: tenant_a_id
+    value: 'FAC-A-DN'
+    enabled: true
+    type: default
+    description: Primary SaaS / Hospital Tenant A identifier (Da Nang Clinic)
+  - key: tenant_b_id
+    value: 'FAC-B-HCM'
+    enabled: true
+    type: default
+    description: Isolated Tenant B identifier for cross-tenant IDOR testing
+  - key: record_a_id
+    value: 'REC-A-101'
+    enabled: true
+    type: default
+    description: Patient clinical record owned by Tenant A
+  - key: record_b_id
+    value: 'REC-B-205'
+    enabled: true
+    type: default
+    description: Patient clinical record owned by Tenant B

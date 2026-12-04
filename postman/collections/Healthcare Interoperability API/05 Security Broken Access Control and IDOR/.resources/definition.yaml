@@ -1,0 +1,4 @@
+$kind: collection
+name: '05 Security Broken Access Control and IDOR'
+description: 'OWASP API1/API5 security tests: unauthenticated access block (401), Horizontal Multi-Tenant IDOR isolation (Facility A vs Facility B), and Vertical RBAC escalation checks (Nurse vs Admin).'
+order: 5000
