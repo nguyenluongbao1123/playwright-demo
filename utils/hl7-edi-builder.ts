@@ -112,7 +112,7 @@ export function buildEdi837Claim(input: Edi837ClaimInput): string {
 }
 
 /**
- * Parses pipe-delimited HL7 segments into an indexed map for quick contract assertions.
+ * Parses pipe-delimited HL7 v2.5.1 segments into a prototype-pollution-safe indexed record.
  */
 export function parseHl7Segments(rawHl7: string): Record<string, string[][]> {
   const lines = rawHl7
@@ -120,14 +120,43 @@ export function parseHl7Segments(rawHl7: string): Record<string, string[][]> {
     .map((line) => line.trim())
     .filter(Boolean);
 
-  const map: Record<string, string[][]> = {};
+  const map: Record<string, string[][]> = {
+    MSH: [],
+    PID: [],
+    PV1: [],
+    ORC: [],
+    OBR: [],
+    SCH: [],
+    MSA: []
+  };
+
   for (const line of lines) {
     const fields = line.split('|');
-    const segName = fields[0];
-    if (!map[segName]) {
-      map[segName] = [];
+    switch (fields[0]) {
+      case 'MSH':
+        map.MSH.push(fields);
+        break;
+      case 'PID':
+        map.PID.push(fields);
+        break;
+      case 'PV1':
+        map.PV1.push(fields);
+        break;
+      case 'ORC':
+        map.ORC.push(fields);
+        break;
+      case 'OBR':
+        map.OBR.push(fields);
+        break;
+      case 'SCH':
+        map.SCH.push(fields);
+        break;
+      case 'MSA':
+        map.MSA.push(fields);
+        break;
+      default:
+        break;
     }
-    map[segName].push(fields);
   }
   return map;
 }

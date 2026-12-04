@@ -308,13 +308,13 @@ function containsSqlInjectionPattern(input: string): boolean {
   return patterns.some((rx) => rx.test(normalized));
 }
 
-function parseCookies(req: http.IncomingMessage): Record<string, string> {
+function parseCookies(req: http.IncomingMessage): Map<string, string> {
   const header = req.headers.cookie || '';
-  const out: Record<string, string> = {};
+  const out = new Map<string, string>();
   header.split(';').forEach((pair) => {
     const idx = pair.indexOf('=');
     if (idx > 0) {
-      out[pair.slice(0, idx).trim()] = decodeURIComponent(pair.slice(idx + 1).trim());
+      out.set(pair.slice(0, idx).trim(), decodeURIComponent(pair.slice(idx + 1).trim()));
     }
   });
   return out;
@@ -760,16 +760,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && (pathname === '/' || pathname === '/portal/appointments' || pathname === '/portal/orders-inventory')) {
-      const cookies = parseCookies(req);
-      if (!cookies.clinician_staff) {
+      const staffId = parseCookies(req).get('clinician_staff');
+      if (!staffId) {
         res.writeHead(302, { Location: '/portal/login' });
         res.end();
         return;
       }
       if (pathname === '/portal/orders-inventory') {
-        sendHtml(res, renderOrdersInventoryPage(cookies.clinician_staff));
+        sendHtml(res, renderOrdersInventoryPage(staffId));
       } else {
-        sendHtml(res, renderAppointmentsPage(cookies.clinician_staff));
+        sendHtml(res, renderAppointmentsPage(staffId));
       }
       return;
     }
