@@ -297,6 +297,8 @@ function escapeHtml(raw: string): string {
 function containsSqlInjectionPattern(input: string): boolean {
   const normalized = input.toLowerCase();
   const patterns = [
+    /^\s*'\s*$/,
+    /'\s*--/,
     /('|")\s*(or|and)\s*('?\d+'?\s*=\s*'?\d+'?|true)/i,
     /;\s*(drop|delete|truncate|alter|update|insert)\s+/i,
     /\bunion\s+(all\s+)?select\b/i,
@@ -345,6 +347,7 @@ function renderShellStyles(): string {
 }
 
 function renderTopHeader(staffId: string): string {
+  const safeStaffId = escapeHtml(staffId);
   return `
     <header role="banner" data-testid="ehr-top-nav">
       <div>
@@ -354,7 +357,7 @@ function renderTopHeader(staffId: string): string {
           <a href="/portal/orders-inventory" data-testid="nav-orders-inventory">Orders &amp; Inventory</a>
         </nav>
       </div>
-      <span data-testid="clinician-session-badge">Clinician: ${staffId} | Facility: DN-HOSP-01</span>
+      <span data-testid="clinician-session-badge">Clinician: ${safeStaffId} | Facility: DN-HOSP-01</span>
     </header>
   `;
 }
@@ -372,16 +375,29 @@ function renderLoginPage(): string {
           <input id="staffId" data-testid="login-staff-id" required placeholder="CLN-5082" />
           <label for="passcode">Passcode</label>
           <input id="passcode" type="password" data-testid="login-passcode" required />
+          <div id="loginError" data-testid="login-error-alert" class="alert-err hidden"></div>
           <div><button type="submit" data-testid="login-submit-btn">Authenticate Session</button></div>
         </form>
       </section>
     </main>
     <script>
-      document.getElementById('loginForm').addEventListener('submit', (e) => {
+      document.getElementById('loginForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const staff = document.getElementById('staffId').value.trim() || 'CLN-5082';
-        document.cookie = 'clinician_staff=' + encodeURIComponent(staff) + '; path=/; SameSite=Lax';
-        localStorage.setItem('ehr_authenticated_staff', staff);
+        const errEl = document.getElementById('loginError');
+        errEl.classList.add('hidden');
+        const staffId = document.getElementById('staffId').value.trim();
+        const passcode = document.getElementById('passcode').value;
+        const res = await fetch('/v1/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ staffId, passcode })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          errEl.textContent = err.error || 'Authentication failed';
+          errEl.classList.remove('hidden');
+          return;
+        }
         window.location.href = '/portal/appointments';
       });
     </script>
@@ -704,7 +720,40 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 2. UI Portal Routes
+    // 2. Clinician SSO Auth API (Issues HttpOnly Session Cookie + Blocks SQLi Login Bypass)
+    if (method === 'POST' && pathname === '/v1/auth/login') {
+      const body = await readJsonBody(req);
+      const staffId = String(body.staffId || '').trim();
+      const passcode = String(body.passcode || '');
+
+      if (containsSqlInjectionPattern(staffId) || containsSqlInjectionPattern(passcode)) {
+        sendJson(res, 400, {
+          errorCode: 'SQLI_LOGIN_BYPASS_BLOCKED',
+          error: 'Authentication rejected: SQL injection pattern detected in login payload.'
+        });
+        return;
+      }
+
+      const expectedPasscode = process.env.CLINICIAN_PASSCODE || 'HC-QA-2026!';
+      if (!/^CLN-\d{4}$/.test(staffId) || passcode !== expectedPasscode) {
+        sendJson(res, 401, {
+          errorCode: 'INVALID_CLINICIAN_CREDENTIALS',
+          error: 'Invalid Clinician Staff ID or passcode.'
+        });
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Set-Cookie': `clinician_staff=${encodeURIComponent(staffId)}; Path=/; HttpOnly; SameSite=Lax`
+      });
+      res.end(JSON.stringify({ authenticated: true, staffId, cookieFlags: ['HttpOnly', 'SameSite=Lax'] }));
+      return;
+    }
+
+    // 2b. UI Portal Routes
     if (method === 'GET' && pathname === '/portal/login') {
       sendHtml(res, renderLoginPage());
       return;

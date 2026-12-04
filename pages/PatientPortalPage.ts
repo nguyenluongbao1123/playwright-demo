@@ -108,6 +108,6 @@ export class PatientPortalPage extends BasePage {
 
   async expectNoExecutableHtmlInjectedInLedger(): Promise<void> {
     await expect(this.appointmentsLedgerTable).toBeVisible();
-    await expect(this.appointmentsLedgerTable.locator('img, script')).toHaveCount(0);
+    await expect(this.appointmentsLedgerTable.locator('img, script, svg')).toHaveCount(0);
   }
 }

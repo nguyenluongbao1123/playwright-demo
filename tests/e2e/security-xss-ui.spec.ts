@@ -17,7 +17,8 @@ test.describe('Browser Stored XSS Defense — EHR Encounter Notes Rendering', ()
         await dialog.dismiss();
       });
 
-      const storedXssPayload = '<img src=x onerror="window.__xssExecuted=true"><script>window.__xssExecuted=true</script>';
+      const storedXssPayload =
+        '<script>window.__xssExecuted=true</script><img src=x onerror="window.__xssExecuted=true">"><svg/onload="window.__xssExecuted=true">';
 
       await patientPortalPage.openPortal();
       await patientPortalPage.lookupPatientByMrn(seedData.samplePatient.mrn);
@@ -38,6 +39,25 @@ test.describe('Browser Stored XSS Defense — EHR Encounter Notes Rendering', ()
       const xssExecuted = await page.evaluate(() => Boolean((window as unknown as Record<string, unknown>).__xssExecuted));
       expect(xssExecuted).toBe(false);
       expect(dialogTriggered).toBe(false);
+    }
+  );
+
+  test(
+    'prevents client-side JavaScript (document.cookie) from stealing HttpOnly clinician session cookie @security @xss @smoke',
+    async ({ page, patientPortalPage, seedData }) => {
+      await patientPortalPage.openPortal();
+      await patientPortalPage.expectClinicianAuthenticated(seedData.clinician.staffId);
+
+      // Even if a script ran in the page, document.cookie MUST NOT expose the HttpOnly session token
+      const readableJsCookies = await page.evaluate(() => document.cookie);
+      expect(readableJsCookies).not.toContain('clinician_staff');
+
+      // Browser cookie jar confirms the real session cookie is flagged HttpOnly + SameSite=Lax
+      const jarCookies = await page.context().cookies();
+      const sessionCookie = jarCookies.find((c) => c.name === 'clinician_staff');
+      expect(sessionCookie).toBeDefined();
+      expect(sessionCookie?.httpOnly).toBe(true);
+      expect(sessionCookie?.sameSite).toBe('Lax');
     }
   );
 });

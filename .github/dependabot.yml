@@ -1,0 +1,29 @@
+version: 2
+updates:
+  # Automated SCA dependency updates for npm (package.json / package-lock.json)
+  - package-ecosystem: "npm"
+    directory: "/"
+    target-branch: "prod"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Ho_Chi_Minh"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "security"
+
+  # Automated supply-chain updates for GitHub Actions workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "prod"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Ho_Chi_Minh"
+    open-pull-requests-limit: 5
+    labels:
+      - "ci"
+      - "security"

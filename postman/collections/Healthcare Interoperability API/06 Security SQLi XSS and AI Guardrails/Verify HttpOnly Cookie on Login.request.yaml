@@ -1,0 +1,30 @@
+$kind: http-request
+name: 'Verify HttpOnly and SameSite Cookie on Valid Login'
+method: POST
+url: '{{api_base_url}}/auth/login'
+order: 2500
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "staffId": "CLN-5082",
+      "passcode": "HC-QA-2026!"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Valid clinician SSO login returns HTTP 200', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().authenticated).to.eql(true);
+      });
+
+      pm.test('Session cookie enforces HttpOnly and SameSite=Lax flags against XSS theft', () => {
+        const setCookie = pm.response.headers.get('Set-Cookie') || '';
+        pm.expect(setCookie).to.include('clinician_staff=CLN-5082');
+        pm.expect(setCookie).to.include('HttpOnly');
+        pm.expect(setCookie).to.include('SameSite=Lax');
+      });

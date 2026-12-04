@@ -1,0 +1,42 @@
+name: CodeQL SAST Security Analysis
+
+on:
+  push:
+    branches: [ prod, main, master, baonl-dev ]
+  pull_request:
+    branches: [ prod, main, master ]
+  schedule:
+    - cron: '30 2 * * 1'
+  workflow_dispatch:
+
+jobs:
+  analyze-sast:
+    name: CodeQL SAST (TypeScript & JavaScript)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'javascript-typescript' ]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL SAST Engine
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+
+      - name: Perform CodeQL SAST Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"

@@ -1,0 +1,27 @@
+$kind: http-request
+name: 'Block SQLi Login Bypass (admin comment)'
+method: POST
+url: '{{api_base_url}}/auth/login'
+order: 1500
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "staffId": "admin' --",
+      "passcode": "invalid"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('SQLi login bypass attempt is blocked with HTTP 400', () => {
+        pm.response.to.have.status(400);
+        pm.expect(pm.response.json().errorCode).to.eql('SQLI_LOGIN_BYPASS_BLOCKED');
+      });
+
+      pm.test('Server does not issue a Set-Cookie session header on blocked login', () => {
+        pm.expect(pm.response.headers.get('Set-Cookie')).to.be.undefined;
+      });

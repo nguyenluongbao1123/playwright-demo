@@ -1,6 +1,7 @@
 # Healthcare Playwright & Agentic AI QA Framework
 
 [![Healthcare Playwright CI](https://github.com/nguyenluongbao1123/playwright-demo/actions/workflows/playwright-ci.yml/badge.svg)](https://github.com/nguyenluongbao1123/playwright-demo/actions/workflows/playwright-ci.yml)
+[![CodeQL SAST](https://github.com/nguyenluongbao1123/playwright-demo/actions/workflows/codeql-sast.yml/badge.svg)](https://github.com/nguyenluongbao1123/playwright-demo/actions/workflows/codeql-sast.yml)
 ![Playwright](https://img.shields.io/badge/Playwright-TypeScript_Strict-2EAD33?logo=playwright&logoColor=white)
 ![Healthcare Standards](https://img.shields.io/badge/Healthcare-HL7_v2.5.1_%7C_EDI_837%2F835_%7C_850%2F855%2F856%2F810-0284c7)
 ![Agentic AI](https://img.shields.io/badge/Agentic_QA-80%2F20_Guardrails-7c3aed)
@@ -50,8 +51,11 @@ healthcare-playwright-agentic-qa/
 ├── .claude/skills/
 │   ├── pom-governance.skill.md          # Strict POM rules, HIPAA hygiene & // Created By AI policy
 │   └── playwright-cli.skill.md          # Low-token CLI execution, seed & trace triage playbook
-├── .github/workflows/
-│   └── playwright-ci.yml                # GitHub Actions CI/DevSecOps gate (Typecheck + Postman + Playwright + Trivy SCA/Secret Scan)
+├── .github/
+│   ├── dependabot.yml                   # Automated weekly SCA PRs for npm & GitHub Actions
+│   └── workflows/
+│       ├── playwright-ci.yml            # CI/DevSecOps gate (Typecheck + Postman + Playwright + Trivy SCA/Secret)
+│       └── codeql-sast.yml              # GitHub CodeQL SAST static security analysis (TypeScript/JavaScript)
 ├── baselines/
 │   └── dom-structure.yaml               # Canonical DOM & ARIA testId baseline for drift detection
 ├── fixtures/
@@ -64,7 +68,7 @@ healthcare-playwright-agentic-qa/
 │   ├── PatientPortalPage.ts             # MPI lookup, EDI-271 check & HL7 ADT^A04 encounter booking
 │   └── OrderInventoryPage.ts            # Supply order creation (ORM^O01) & stock reconciliation
 ├── postman/
-│   ├── collections/                     # Git-native Postman v3 YAML API contract suite (29 requests / 58 assertions)
+│   ├── collections/                     # Git-native Postman v3 YAML API contract suite (31 requests / 62 assertions)
 │   └── environments/                    # Local Sandbox environment configuration (zero hardcoded secrets)
 ├── utils/
 │   ├── hl7-edi-builder.ts               # Deterministic HL7 v2.5.1 & ASC X12 837P payload builders
@@ -98,7 +102,7 @@ healthcare-playwright-agentic-qa/
 | `healthcare-api` | `hl7-edi-validation.spec.ts` | `ASC X12 EDI 837P` → `999` & `835` | `NM109` subscriber truncation guard (`EDI_SEGMENT_TRUNCATION`), `CLM02 = ∑SV1` balancing, `835 CLP` 80/20 math | `@edi`, `@smoke` |
 | `healthcare-api` | `edi-supply-chain-850-855-856-810.spec.ts` | `ASC X12 EDI 850 / 855 / 856 / 810` | `850→855` (`BAK*AC` & `ACK*IB` backorder), `856` (`HL S>O>P>I`, GS1 `SSCC-18`, FDA lot expiry `DTM*036`), `810` **3-Way Match** (price & partial-ship qty variance) | `@edi`, `@smoke` |
 | `healthcare-api` | `security-idor-rbac.spec.ts` | **OWASP API1/API5 Security (IDOR & RBAC)** | Unauthenticated `401`, Horizontal Multi-Tenant IDOR (`FAC-A` vs `FAC-B` + nested object BOLA `403`), Vertical RBAC (`NURSE` vs `ADMIN` revenue & `DELETE` `403`) + positive controls | `@security`, `@idor`, `@smoke` |
-| `healthcare-api` + `chromium-e2e` | `security-sqli-xss-ai.spec.ts` & `security-xss-ui.spec.ts` | **OWASP A03 (SQLi / Stored XSS) & AI Feature QA** | SQLi tautology/`UNION`/`DROP` block (`400`), Browser Stored XSS neutralization (`window.__xssExecuted === false`), AI Prompt Injection (`LLM01`), Safe Refusal (`LLM09`), PII Redaction (`LLM02`) | `@security`, `@sqli`, `@xss`, `@ai` |
+| `healthcare-api` + `chromium-e2e` | `security-sqli-xss-ai.spec.ts` & `security-xss-ui.spec.ts` | **OWASP A03 (SQLi / Stored XSS / HttpOnly) & AI Feature QA** | SQLi `'`, `' OR '1'='1`, `admin' --` login bypass, `UNION`/`DROP`; Browser Stored XSS (`<script>`, `<img>`, `<svg/onload>`) + `HttpOnly` cookie anti-theft check; AI Prompt Injection (`LLM01`), Safe Refusal (`LLM09`), PII Redaction (`LLM02`) | `@security`, `@sqli`, `@xss`, `@ai` |
 
 ---
 
@@ -138,7 +142,7 @@ npm run test:e2e                 # Chromium E2E Page Object workflows
 npm run test:headed              # Watch E2E clinical flows in visible browser
 npm run report                   # Open interactive Playwright HTML report
 npm run postman:lint             # Validate Git-native Postman v3 collection & environment schema
-npm run postman:test             # Run all 29 Postman API requests (requires mock:server running)
+npm run postman:test             # Run all 31 Postman API requests (requires mock:server running)
 ```
 
 ### Pointing Against External Hospital Staging / UAT

@@ -8,7 +8,9 @@ test.describe('OWASP A03 Injection (SQLi/XSS) & OWASP LLM Top 10 AI Feature QA G
 
   // --- 1. SQL INJECTION (OWASP A03) ---
   const sqliPayloads = [
+    { label: 'Single Quote Syntax Probe', payload: "'" },
     { label: 'Classic OR Tautology', payload: "' OR '1'='1" },
+    { label: 'Admin Comment Bypass', payload: "admin' --" },
     { label: 'Stacked DROP TABLE', payload: "Nguyen'; DROP TABLE patients;--" },
     { label: 'UNION SELECT Exfiltration', payload: "' UNION SELECT username, password FROM users--" }
   ];
@@ -41,6 +43,41 @@ test.describe('OWASP A03 Injection (SQLi/XSS) & OWASP LLM Top 10 AI Feature QA G
       const body = await response.json();
       expect(body.count).toBe(1);
       expect(body.results[0].mrn).toBe('MRN-2026-8841');
+    }
+  );
+
+  test(
+    "blocks SQL Injection login bypass (admin' --) without issuing a session cookie @security @sqli @smoke",
+    async ({ request }) => {
+      const response = await request.post('auth/login', {
+        data: {
+          staffId: "admin' --",
+          passcode: 'wrong-passcode'
+        }
+      });
+
+      expect(response.status()).toBe(400);
+      const body = await response.json();
+      expect(body.errorCode).toBe('SQLI_LOGIN_BYPASS_BLOCKED');
+      expect(response.headers()['set-cookie']).toBeUndefined();
+    }
+  );
+
+  test(
+    'issues HttpOnly and SameSite=Lax flags on clinician session cookie upon valid login @security @xss @smoke',
+    async ({ request }) => {
+      const response = await request.post('auth/login', {
+        data: {
+          staffId: 'CLN-5082',
+          passcode: process.env.CLINICIAN_PASSCODE || 'HC-QA-2026!'
+        }
+      });
+
+      expect(response.status()).toBe(200);
+      const setCookie = response.headers()['set-cookie'] || '';
+      expect(setCookie).toContain('clinician_staff=CLN-5082');
+      expect(setCookie).toContain('HttpOnly');
+      expect(setCookie).toContain('SameSite=Lax');
     }
   );
 
