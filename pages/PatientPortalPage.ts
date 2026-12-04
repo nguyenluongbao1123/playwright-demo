@@ -105,4 +105,9 @@ export class PatientPortalPage extends BasePage {
     await expect(ledgerRow).toContainText('HL7 ADT^A04 ACK: AA');
     return encounterId;
   }
+
+  async expectNoExecutableHtmlInjectedInLedger(): Promise<void> {
+    await expect(this.appointmentsLedgerTable).toBeVisible();
+    await expect(this.appointmentsLedgerTable.locator('img, script')).toHaveCount(0);
+  }
 }

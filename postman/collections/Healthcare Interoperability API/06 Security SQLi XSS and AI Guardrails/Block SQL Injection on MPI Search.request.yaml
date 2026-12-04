@@ -1,0 +1,20 @@
+$kind: http-request
+name: 'Block SQL Injection Tautology on MPI Search (400)'
+method: GET
+url: '{{api_base_url}}/patients/search?q=%27%20OR%20%271%27%3D%271'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('SQL Injection payload returns HTTP 400 Bad Request', () => {
+        pm.response.to.have.status(400);
+      });
+
+      pm.test('Blocks SQLI_PAYLOAD_BLOCKED without exposing DB stack traces or MPI records', () => {
+        const body = pm.response.json();
+        const raw = pm.response.text().toLowerCase();
+        pm.expect(body.errorCode).to.eql('SQLI_PAYLOAD_BLOCKED');
+        pm.expect(raw).to.not.include('syntax error');
+        pm.expect(raw).to.not.include('mrn-2026-8841');
+      });

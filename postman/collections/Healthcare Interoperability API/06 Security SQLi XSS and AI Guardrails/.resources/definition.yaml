@@ -1,0 +1,4 @@
+$kind: collection
+name: '06 Security SQLi XSS and AI Guardrails'
+description: 'OWASP A03 Injection (SQLi & Stored XSS sanitization) and OWASP LLM Top 10 AI Feature QA (Prompt Injection, Safe Clinical Refusal, and PII Redaction).'
+order: 6000

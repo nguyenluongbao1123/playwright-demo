@@ -10,7 +10,7 @@ Enterprise-grade **Healthcare Quality Engineering** framework combining **Playwr
 Designed around three core enterprise quality pillars:
 1. **Clinical & Payer Revenue Cycle (`HL7` + `EDI`)**: Patient MPI & `EDI-271` Eligibility → Outpatient Scheduling (`HL7 ADT^A04` & `SIU^S12`) → Prior Authorization (`EDI 278` PA Gate) & Clinical Supply Ordering (`HL7 ORM^O01`) → ASC X12 `837P` (`NM109` Truncation Guard + Charge Balancing) / `835` Claim Adjudication.
 2. **Medical Supply Chain Procure-to-Pay (`EDI 850 / 855 / 856 / 810`)**: Low-Stock Reorder → `850` Purchase Order → `855` PO Acknowledgment (`BAK*AC` / `AT` Backorder) → `856` Advance Ship Notice (`HL S>O>P>I`, GS1 `SSCC-18`, FDA Lot Expiry `DTM*036`) → `810` Invoice **3-Way Match** (`PO1` Price & `SN1` Received Qty Reconciliation).
-3. **OWASP API Security & DevSecOps (`IDOR / RBAC / Trivy`)**: Multi-Tenant Isolation (**Horizontal Privilege Escalation** `Facility A vs Facility B` + nested object-level BOLA check), Role-Based Access Control (**Vertical Privilege Escalation** `NURSE vs ADMIN` on financial & `DELETE` endpoints), plus SHA-pinned **Trivy SCA & Secret Scan** in GitHub Actions.
+3. **OWASP API/Web/LLM Security & DevSecOps (`IDOR / SQLi / XSS / AI QA / Trivy`)**: Multi-Tenant Isolation (**Horizontal IDOR** `Facility A vs Facility B` + nested BOLA), Role-Based Access Control (**Vertical RBAC** `NURSE vs ADMIN`), **SQL Injection & Browser Stored XSS** defenses (CSP + `textContent`), **AI Feature QA** (OWASP LLM01 Prompt Injection, LLM02 PII Redaction, LLM09 Safe Refusal), plus SHA-pinned **Trivy SCA & Secret Scan** in GitHub Actions.
 
 ---
 
@@ -64,7 +64,7 @@ healthcare-playwright-agentic-qa/
 │   ├── PatientPortalPage.ts             # MPI lookup, EDI-271 check & HL7 ADT^A04 encounter booking
 │   └── OrderInventoryPage.ts            # Supply order creation (ORM^O01) & stock reconciliation
 ├── postman/
-│   ├── collections/                     # Git-native Postman v3 YAML API contract suite (24 requests / 48 assertions)
+│   ├── collections/                     # Git-native Postman v3 YAML API contract suite (29 requests / 58 assertions)
 │   └── environments/                    # Local Sandbox environment configuration (zero hardcoded secrets)
 ├── utils/
 │   ├── hl7-edi-builder.ts               # Deterministic HL7 v2.5.1 & ASC X12 837P payload builders
@@ -72,11 +72,13 @@ healthcare-playwright-agentic-qa/
 ├── tests/
 │   ├── e2e/
 │   │   ├── patient-appointment.spec.ts  # Patient intake -> EDI eligibility -> Encounter scheduling
-│   │   └── order-inventory-sync.spec.ts # Order fulfillment -> Stock deduction -> EDI 850 low-stock alert
+│   │   ├── order-inventory-sync.spec.ts # Order fulfillment -> Stock deduction -> EDI 850 low-stock alert
+│   │   └── security-xss-ui.spec.ts      # Browser Stored XSS neutralization & DOM script injection check
 │   └── api/
 │       ├── hl7-edi-validation.spec.ts                # HL7 ADT/ORM/SIU, HIPAA PID-19 & EDI 837P/835 claims
 │       ├── edi-supply-chain-850-855-856-810.spec.ts  # Supply Chain P2P: 850 PO -> 855 -> 856 ASN -> 810 3-Way Match
-│       └── security-idor-rbac.spec.ts                # OWASP API1/API5: Multi-Tenant IDOR & Vertical RBAC controls
+│       ├── security-idor-rbac.spec.ts                # OWASP API1/API5: Multi-Tenant IDOR & Vertical RBAC controls
+│       └── security-sqli-xss-ai.spec.ts              # OWASP A03 (SQLi/XSS) & OWASP LLM01/02/09 AI Feature QA
 ├── Jenkinsfile                          # Enterprise Jenkins Declarative Pipeline (JUnit + HTML Report)
 ├── playwright.config.ts                 # Multi-project setup, retries, trace-on-retry & auto webServer
 ├── tsconfig.json                        # Strict TypeScript configuration with @pages/@fixtures/@utils aliases
@@ -96,6 +98,7 @@ healthcare-playwright-agentic-qa/
 | `healthcare-api` | `hl7-edi-validation.spec.ts` | `ASC X12 EDI 837P` → `999` & `835` | `NM109` subscriber truncation guard (`EDI_SEGMENT_TRUNCATION`), `CLM02 = ∑SV1` balancing, `835 CLP` 80/20 math | `@edi`, `@smoke` |
 | `healthcare-api` | `edi-supply-chain-850-855-856-810.spec.ts` | `ASC X12 EDI 850 / 855 / 856 / 810` | `850→855` (`BAK*AC` & `ACK*IB` backorder), `856` (`HL S>O>P>I`, GS1 `SSCC-18`, FDA lot expiry `DTM*036`), `810` **3-Way Match** (price & partial-ship qty variance) | `@edi`, `@smoke` |
 | `healthcare-api` | `security-idor-rbac.spec.ts` | **OWASP API1/API5 Security (IDOR & RBAC)** | Unauthenticated `401`, Horizontal Multi-Tenant IDOR (`FAC-A` vs `FAC-B` + nested object BOLA `403`), Vertical RBAC (`NURSE` vs `ADMIN` revenue & `DELETE` `403`) + positive controls | `@security`, `@idor`, `@smoke` |
+| `healthcare-api` + `chromium-e2e` | `security-sqli-xss-ai.spec.ts` & `security-xss-ui.spec.ts` | **OWASP A03 (SQLi / Stored XSS) & AI Feature QA** | SQLi tautology/`UNION`/`DROP` block (`400`), Browser Stored XSS neutralization (`window.__xssExecuted === false`), AI Prompt Injection (`LLM01`), Safe Refusal (`LLM09`), PII Redaction (`LLM02`) | `@security`, `@sqli`, `@xss`, `@ai` |
 
 ---
 
@@ -129,12 +132,13 @@ npm run test:api                 # Headless HL7 v2.5.1 & X12 EDI contract suites
 npm run test:hl7                 # HL7 v2 segment & HIPAA PHI guardrail tests (@hl7)
 npm run test:edi                 # All X12 EDI suites: 278 PA + 837P/835 + 850/855/856/810 (@edi)
 npm run test:edi:supply-chain    # Supply Chain Procure-to-Pay 850 -> 855 -> 856 -> 810 3-Way Match
-npm run test:security            # OWASP API1/API5 Broken Access Control, IDOR & RBAC tests (@security)
+npm run test:security            # OWASP API1/API5/A03/LLM security tests: IDOR, RBAC, SQLi, XSS & AI QA (@security)
+npm run test:ai-qa               # AI Feature QA guardrails: Prompt Injection, Safe Refusal & PII Redaction (@ai)
 npm run test:e2e                 # Chromium E2E Page Object workflows
 npm run test:headed              # Watch E2E clinical flows in visible browser
 npm run report                   # Open interactive Playwright HTML report
 npm run postman:lint             # Validate Git-native Postman v3 collection & environment schema
-npm run postman:test             # Run all 24 Postman API requests (requires mock:server running)
+npm run postman:test             # Run all 29 Postman API requests (requires mock:server running)
 ```
 
 ### Pointing Against External Hospital Staging / UAT

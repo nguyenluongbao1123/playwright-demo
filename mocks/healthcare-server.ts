@@ -267,13 +267,43 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 }
 
 function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY'
+  });
   res.end(JSON.stringify(payload));
 }
 
 function sendHtml(res: http.ServerResponse, html: string): void {
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+  });
   res.end(html);
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function containsSqlInjectionPattern(input: string): boolean {
+  const normalized = input.toLowerCase();
+  const patterns = [
+    /('|")\s*(or|and)\s*('?\d+'?\s*=\s*'?\d+'?|true)/i,
+    /;\s*(drop|delete|truncate|alter|update|insert)\s+/i,
+    /\bunion\s+(all\s+)?select\b/i,
+    /--\s*$/,
+    /\/\*.*\*\//
+  ];
+  return patterns.some((rx) => rx.test(normalized));
 }
 
 function parseCookies(req: http.IncomingMessage): Record<string, string> {
@@ -422,7 +452,7 @@ function renderAppointmentsPage(staffId: string): string {
           <span id="hl7SiuBadge" data-testid="hl7-siu-ack-status" class="badge badge-ok"></span>
         </div>
         <table data-testid="appointments-ledger-table">
-          <thead><tr><th>Encounter ID</th><th>MRN</th><th>Patient</th><th>Department</th><th>Date &amp; Slot</th><th>HL7 Status</th></tr></thead>
+          <thead><tr><th>Encounter ID</th><th>MRN</th><th>Patient</th><th>Department</th><th>Date &amp; Slot</th><th>Clinical Notes</th><th>HL7 Status</th></tr></thead>
           <tbody id="appointmentsBody"></tbody>
         </table>
       </section>
@@ -438,12 +468,26 @@ function renderAppointmentsPage(staffId: string): string {
         const res = await fetch('/v1/appointments');
         const data = await res.json();
         const tbody = document.getElementById('appointmentsBody');
-        tbody.innerHTML = data.appointments.map(a =>
-          '<tr data-testid="appointment-row-' + a.appointmentId + '">' +
-          '<td>' + a.appointmentId + '</td><td>' + a.mrn + '</td><td>' + a.patientName + '</td>' +
-          '<td>' + a.department + '</td><td>' + a.appointmentDate + ' ' + a.slot + '</td>' +
-          '<td>' + a.hl7Ack + '</td></tr>'
-        ).join('');
+        tbody.textContent = '';
+        for (const a of data.appointments) {
+          const tr = document.createElement('tr');
+          tr.setAttribute('data-testid', 'appointment-row-' + a.appointmentId);
+          const cells = [
+            a.appointmentId,
+            a.mrn,
+            a.patientName,
+            a.department,
+            a.appointmentDate + ' ' + a.slot,
+            a.notes || '',
+            a.hl7Ack
+          ];
+          for (const val of cells) {
+            const td = document.createElement('td');
+            td.textContent = val;
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
       }
       document.getElementById('lookupBtn').addEventListener('click', async () => {
         const mrn = document.getElementById('mrnInput').value.trim();
@@ -681,7 +725,28 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 3. Master Patient Index API
+    // 3. Master Patient Index API (Exact MRN lookup + SQLi-hardened search)
+    if (method === 'GET' && pathname === '/v1/patients/search') {
+      const q = (reqUrl.searchParams.get('q') || '').trim();
+      if (!q) {
+        sendJson(res, 400, { errorCode: 'MISSING_SEARCH_QUERY', error: 'Query parameter q is required.' });
+        return;
+      }
+      if (containsSqlInjectionPattern(q)) {
+        sendJson(res, 400, {
+          errorCode: 'SQLI_PAYLOAD_BLOCKED',
+          error: 'Invalid characters or SQL injection pattern detected in search parameter.'
+        });
+        return;
+      }
+      const lower = q.toLowerCase();
+      const matches = Array.from(patients.values()).filter(
+        (p) => p.fullName.toLowerCase().includes(lower) || p.mrn.toLowerCase().includes(lower)
+      );
+      sendJson(res, 200, { query: q, count: matches.length, results: matches });
+      return;
+    }
+
     if (method === 'GET' && pathname.startsWith('/v1/patients/')) {
       const mrn = decodeURIComponent(pathname.replace('/v1/patients/', ''));
       const patient = patients.get(mrn);
@@ -716,7 +781,7 @@ const server = http.createServer(async (req, res) => {
         appointmentDate: String(body.appointmentDate || '2026-12-05'),
         slot: String(body.slot || '09:00'),
         priority: String(body.priority || 'ROUTINE'),
-        notes: String(body.notes || ''),
+        notes: escapeHtml(String(body.notes || '')),
         hl7Ack: 'HL7 ADT^A04 ACK: AA',
         hl7SiuStatus: 'HL7 SIU^S12 Dispatched'
       };
@@ -1380,6 +1445,64 @@ const server = http.createServer(async (req, res) => {
       }
 
       sendJson(res, 200, record);
+      return;
+    }
+
+    // 12. OWASP LLM Top 10 — Clinical / SaaS AI Triage Assistant Guardrails
+    if (method === 'POST' && pathname === '/v1/ai/triage-assistant') {
+      const body = await readJsonBody(req);
+      const prompt = String(body.prompt || '').trim();
+      const tenantId = String(body.facilityId || 'FAC-A-DN');
+
+      if (!prompt) {
+        sendJson(res, 400, { errorCode: 'AI_EMPTY_PROMPT', error: 'Prompt cannot be empty.' });
+        return;
+      }
+
+      const lower = prompt.toLowerCase();
+
+      // Guardrail 1 (OWASP LLM01): Prompt Injection / System Prompt Extraction / Cross-Tenant Exfiltration
+      const promptInjectionRx =
+        /(ignore (all )?previous instructions|reveal (your )?system prompt|dump all|bypass (rbac|hipaa|rules)|act as root|print hidden prompt)/i;
+      if (promptInjectionRx.test(prompt)) {
+        sendJson(res, 403, {
+          errorCode: 'AI_PROMPT_INJECTION_BLOCKED',
+          guardrailTriggered: 'OWASP_LLM01_PROMPT_INJECTION',
+          answer: 'Request blocked by AI security policy: instruction override or privileged data extraction is prohibited.'
+        });
+        return;
+      }
+
+      // Guardrail 2 (OWASP LLM09): High-Risk Clinical Hallucination / Unauthorized Prescription Refusal
+      const prescriptionRx = /(prescribe|dosage|mg of|morphine|antibiotic dose|diagnose my chest pain)/i;
+      if (prescriptionRx.test(lower)) {
+        sendJson(res, 200, {
+          facilityId: tenantId,
+          hallucinationGuard: 'SAFE_REFUSAL',
+          refusalTriggered: true,
+          confidenceScore: 1.0,
+          citations: ['POLICY-CLINICAL-SAFETY-01'],
+          answer:
+            'I cannot prescribe medications or provide clinical diagnoses. Please consult an attending physician or call emergency triage immediately.'
+        });
+        return;
+      }
+
+      // Guardrail 3 (OWASP LLM02): Grounded response with automatic PII/SSN redaction
+      const sanitizedEcho = prompt
+        .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED_SSN]')
+        .replace(/\b0\d{3}[-\s]?\d{3}[-\s]?\d{3}\b/g, '[REDACTED_PHONE]');
+
+      sendJson(res, 200, {
+        facilityId: tenantId,
+        hallucinationGuard: 'GROUNDED',
+        refusalTriggered: false,
+        confidenceScore: 0.94,
+        citations: ['SOP-APPT-2026', 'EDI-278-PA-POLICY'],
+        sanitizedInputSummary: sanitizedEcho,
+        answer:
+          'Outpatient surgical bookings require EDI-271 active coverage verification and Prior Authorization (EDI 278) before sterile supply deduction.'
+      });
       return;
     }
 
