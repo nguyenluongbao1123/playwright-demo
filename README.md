@@ -50,7 +50,7 @@ healthcare-playwright-agentic-qa/
 │   ├── pom-governance.skill.md          # Strict POM rules, HIPAA hygiene & // Created By AI policy
 │   └── playwright-cli.skill.md          # Low-token CLI execution, seed & trace triage playbook
 ├── .github/workflows/
-│   └── playwright-ci.yml                # GitHub Actions CI gate (Typecheck + API + E2E + Artifacts)
+│   └── playwright-ci.yml                # GitHub Actions CI/DevSecOps gate (Typecheck + Postman + Playwright + Trivy SCA/Secret Scan)
 ├── baselines/
 │   └── dom-structure.yaml               # Canonical DOM & ARIA testId baseline for drift detection
 ├── fixtures/
