@@ -41,7 +41,7 @@
   "author": "Bao Nguyen Luong",
   "license": "MIT",
   "devDependencies": {
-    "@playwright/test": "^1.50.0",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^22.10.0",
     "dotenv": "^16.4.7",
     "tsx": "^4.19.2",
